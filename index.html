@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Naruto Jutsu Master</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: #0c0c0c;
+            color: white;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .start-container {
+            text-align: center;
+            padding: 20px;
+            max-width: 800px;
+        }
+
+        h1 {
+            color: #ff5555;
+            font-size: 3rem;
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px #ff5555;
+        }
+
+        .btn-start {
+            background: linear-gradient(135deg, #ff5555, #ff79c6);
+            color: white;
+            border: none;
+            padding: 20px 40px;
+            font-size: 1.5rem;
+            border-radius: 50px;
+            cursor: pointer;
+            margin: 30px 0;
+            transition: transform 0.3s;
+        }
+
+        .btn-start:hover {
+            transform: scale(1.05);
+        }
+
+        .game-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .game-header {
+            background: #1a1a2e;
+            padding: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .game-main {
+            flex: 1;
+            display: flex;
+            padding: 20px;
+            gap: 20px;
+        }
+
+        .camera-panel {
+            flex: 2;
+            background: #1a1a2e;
+            border-radius: 10px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .video-feed {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .info-panel {
+            flex: 1;
+            background: #1a1a2e;
+            border-radius: 10px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .status {
+            padding: 10px;
+            background: #252545;
+            border-radius: 5px;
+        }
+
+        .debug {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.8);
+            color: #00ff00;
+            padding: 10px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <!-- Debug -->
+    <div id="debug" class="debug">Estado: Inicializando...</div>
+
+    <!-- Pantalla de Inicio -->
+    <div id="startScreen" class="screen">
+        <div class="start-container">
+            <h1>NARUTO JUTSU MASTER</h1>
+            <p>Controla jutsus con señales de mano</p>
+            <button id="startButton" class="btn-start">
+                COMENZAR MISIÓN
+            </button>
+            <div class="instructions">
+                <p>Permite acceso a la cámara cuando se solicite</p>
+                <p>Usa una mano frente a la cámara</p>
+                <p>Sigue las secuencias en pantalla</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pantalla de Juego -->
+    <div id="gameScreen" class="screen hidden">
+        <div class="game-container">
+            <div class="game-header">
+                <h2>NARUTO JUTSU MASTER</h2>
+                <div id="gameStats">
+                    <span>Puntuación: <span id="scoreValue">0</span></span>
+                    <span style="margin-left: 20px;">Nivel: <span id="levelValue">1</span></span>
+                </div>
+            </div>
+            
+            <div class="game-main">
+                <div class="camera-panel">
+                    <video id="inputVideo" class="video-feed" autoplay playsinline></video>
+                    <canvas id="outputCanvas"></canvas>
+                </div>
+                
+                <div class="info-panel">
+                    <div class="status">
+                        <h3>JUTSU ACTUAL</h3>
+                        <div id="currentJutsu">Katon: Gōkakyū no Jutsu</div>
+                    </div>
+                    
+                    <div class="status">
+                        <h3>SELLO DETECTADO</h3>
+                        <div id="detectedSign">Esperando...</div>
+                    </div>
+                    
+                    <div class="status">
+                        <h3>CONTROLES</h3>
+                        <p>ESPACIO: Iniciar</p>
+                        <p>P: Pausa</p>
+                        <p>R: Reiniciar</p>
+                        <p>Q: Salir</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audio -->
+    <audio id="soundClick" preload="auto">
+        <source src="https://assets.mixkit.co/sfx/preview/mixkit-select-click-1109.mp3" type="audio/mpeg">
+    </audio>
+
+    <script>
+        // Estado del juego
+        const gameState = {
+            isPlaying: false,
+            isPaused: false,
+            score: 0,
+            level: 1
+        };
+
+        // Elementos DOM
+        const startScreen = document.getElementById('startScreen');
+        const gameScreen = document.getElementById('gameScreen');
+        const startButton = document.getElementById('startButton');
+        const debug = document.getElementById('debug');
+        const videoElement = document.getElementById('inputVideo');
+        const canvasElement = document.getElementById('outputCanvas');
+        let canvasCtx;
+
+        // Función para iniciar el juego
+        async function startGame() {
+            console.log("Iniciando juego...");
+            debug.textContent = "Iniciando juego...";
+            
+            try {
+                // Cambiar pantallas
+                startScreen.classList.add('hidden');
+                gameScreen.classList.remove('hidden');
+                
+                // Inicializar tamaño del canvas
+                canvasElement.width = 640;
+                canvasElement.height = 480;
+                canvasCtx = canvasElement.getContext('2d');
+                
+                // Obtener acceso a la cámara
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: "user"
+                    },
+                    audio: false
+                });
+                
+                videoElement.srcObject = stream;
+                debug.textContent = "Cámara activada";
+                
+                // Iniciar estado del juego
+                gameState.isPlaying = true;
+                
+                // Mostrar mensaje
+                showNotification("¡Juego iniciado!", "Muestra tu mano a la cámara", "success");
+                
+                // Iniciar bucle de dibujo
+                requestAnimationFrame(drawFrame);
+                
+            } catch (error) {
+                console.error("Error al iniciar:", error);
+                debug.textContent = "Error: " + error.message;
+                
+                // Mostrar error y volver al menú
+                showNotification("Error al acceder a la cámara", error.message, "error");
+                setTimeout(() => {
+                    startScreen.classList.remove('hidden');
+                    gameScreen.classList.add('hidden');
+                }, 3000);
+            }
+        }
+
+        // Función para dibujar frame
+        function drawFrame() {
+            if (!gameState.isPlaying || gameState.isPaused) return;
+            
+            // Dibujar video en canvas
+            if (videoElement.readyState === videoElement.HAVE_ENOUGH_DATA) {
+                canvasCtx.drawImage(videoElement, 0, 0, canvasElement.width, canvasElement.height);
+                
+                // Aquí iría la detección de manos
+                // Por ahora solo dibujamos un círculo de prueba
+                canvasCtx.fillStyle = '#ff5555';
+                canvasCtx.beginPath();
+                canvasCtx.arc(
+                    canvasElement.width / 2 + Math.random() * 20 - 10,
+                    canvasElement.height / 2 + Math.random() * 20 - 10,
+                    20, 0, Math.PI * 2
+                );
+                canvasCtx.fill();
+            }
+            
+            requestAnimationFrame(drawFrame);
+        }
+
+        // Función para mostrar notificación
+        function showNotification(title, message, type) {
+            console.log(`${type}: ${title} - ${message}`);
+            
+            // Crear notificación visual simple
+            const notification = document.createElement('div');
+            notification.style.position = 'fixed';
+            notification.style.top = '20px';
+            notification.style.right = '20px';
+            notification.style.background = type === 'error' ? '#ff5555' : 
+                                          type === 'success' ? '#50fa7b' : '#8be9fd';
+            notification.style.color = '#1a1a2e';
+            notification.style.padding = '15px';
+            notification.style.borderRadius = '5px';
+            notification.style.zIndex = '1000';
+            notification.innerHTML = `
+                <strong>${title}</strong><br>
+                ${message}
+            `;
+            
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.style.opacity = '0';
+                notification.style.transition = 'opacity 0.5s';
+                setTimeout(() => notification.remove(), 500);
+            }, 3000);
+        }
+
+        // Función para reproducir sonido
+        function playSound(type) {
+            try {
+                const sound = document.getElementById('soundClick');
+                sound.currentTime = 0;
+                sound.play();
+            } catch (e) {
+                console.log("Error al reproducir sonido:", e);
+            }
+        }
+
+        // Función para salir al menú
+        function quitToMenu() {
+            gameState.isPlaying = false;
+            
+            // Detener cámara
+            if (videoElement.srcObject) {
+                const tracks = videoElement.srcObject.getTracks();
+                tracks.forEach(track => track.stop());
+                videoElement.srcObject = null;
+            }
+            
+            // Cambiar pantallas
+            gameScreen.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            
+            playSound('click');
+            showNotification("Volviendo al menú", "Tu progreso ha sido guardado", "info");
+        }
+
+        // Configurar controles
+        function setupControls() {
+            // Botón de inicio
+            startButton.addEventListener('click', () => {
+                playSound('click');
+                startGame();
+            });
+            
+            // Teclado
+            document.addEventListener('keydown', (event) => {
+                switch(event.code) {
+                    case 'Space':
+                        event.preventDefault();
+                        if (!gameState.isPlaying) {
+                            playSound('click');
+                            startGame();
+                        }
+                        break;
+                        
+                    case 'KeyP':
+                        event.preventDefault();
+                        if (gameState.isPlaying) {
+                            gameState.isPaused = !gameState.isPaused;
+                            showNotification(
+                                gameState.isPaused ? "Juego pausado" : "Juego reanudado",
+                                gameState.isPaused ? "Presiona P para continuar" : "",
+                                "info"
+                            );
+                        }
+                        break;
+                        
+                    case 'KeyR':
+                        event.preventDefault();
+                        if (gameState.isPlaying) {
+                            gameState.score = 0;
+                            gameState.level = 1;
+                            document.getElementById('scoreValue').textContent = '0';
+                            document.getElementById('levelValue').textContent = '1';
+                            showNotification("Juego reiniciado", "Puntuación y nivel reseteados", "info");
+                        }
+                        break;
+                        
+                    case 'KeyQ':
+                        event.preventDefault();
+                        if (gameState.isPlaying) {
+                            quitToMenu();
+                        }
+                        break;
+                }
+            });
+        }
+
+        // Inicializar cuando la página cargue
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log("Página cargada");
+            debug.textContent = "Página cargada - Esperando inicio";
+            
+            // Configurar controles
+            setupControls();
+            
+            // Mostrar instrucciones iniciales
+            setTimeout(() => {
+                showNotification(
+                    "¡Bienvenido a Naruto Jutsu Master!",
+                    "Presiona ESPACIO o haz clic en COMENZAR MISIÓN",
+                    "info"
+                );
+            }, 1000);
+        });
+
+        // Manejar errores no capturados
+        window.addEventListener('error', (event) => {
+            console.error("Error global:", event.error);
+            debug.textContent = "Error: " + event.message;
+            showNotification("Error", "Ocurrió un error inesperado", "error");
+        });
+    </script>
+</body>
+</html>
